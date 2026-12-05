@@ -92,6 +92,14 @@ def init_db():
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS admin_users (
+                discord_id TEXT PRIMARY KEY,
+                added_by TEXT NOT NULL,
+                created_at BIGINT NOT NULL
+            )
+        """)
+
 
 @app.before_request
 def ensure_db():
