@@ -611,12 +611,13 @@ def admin():
     """).fetchall()
 
     return render_template(
-        "admin.html",
-        users=users,
-        currency=CURRENCY,
-        is_owner=is_owner(),
-        admins=admins
-    )
+    "admin.html",
+    users=users,
+    currency=CURRENCY,
+    is_owner=is_owner(),
+    admins=admins,
+    owner_id=os.environ.get("ADMIN_DISCORD_ID", "")
+)
 
 
 @app.route("/logout")
