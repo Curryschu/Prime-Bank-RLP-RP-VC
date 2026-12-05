@@ -37,6 +37,8 @@ ADMIN_IDS = {
 CURRENCY = os.environ.get("CURRENCY_NAME", "Night-Dollar")
 
 app = Flask(__name__)
+print("PRIMEBANK ADMIN VERSION 2")
+print("TEMPLATE ORDNER:", app.template_folder)
 app.secret_key = APP_SECRET
 
 app.config.update(
