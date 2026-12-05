@@ -129,9 +129,22 @@ def login_required(fn):
     return wrapper
 
 
-def is_admin():
-    return session.get("discord_id") in ADMIN_IDS
+def is_owner():
+    return session.get("discord_id") == os.environ.get("ADMIN_DISCORD_ID", "")
 
+
+def is_admin():
+    if is_owner():
+        return True
+
+    uid = session.get("discord_id")
+    if not uid:
+        return False
+
+    return db().execute(
+        "SELECT discord_id FROM admin_users WHERE discord_id = %s",
+        (uid,)
+    ).fetchone() is not None
 
 @app.route("/")
 def index():
@@ -384,12 +397,15 @@ def transfer():
     return redirect(url_for("dashboard"))
 
 
+
 @app.route("/admin", methods=["GET", "POST"])
 @login_required
 def admin():
     if not is_admin():
         flash("Du hast keinen Zugriff auf die Verwaltung.", "error")
         return redirect(url_for("dashboard"))
+
+    conn = db()
 
     if request.method == "POST":
         if request.form.get("csrf") != session.get("csrf"):
@@ -398,6 +414,61 @@ def admin():
 
         action = request.form.get("action", "")
 
+        # Admin hinzufügen
+        if action == "add_admin":
+            if not is_owner():
+                flash("Nur der Owner darf Admins hinzufügen.", "error")
+                return redirect(url_for("admin"))
+
+            target_id = request.form.get("discord_id", "").strip()
+            owner_id = os.environ.get("ADMIN_DISCORD_ID", "")
+
+            if not target_id.isdigit():
+                flash("Ungültige Discord-ID.", "error")
+            elif target_id == owner_id:
+                flash("Der Owner ist bereits Administrator.", "error")
+            else:
+                target = conn.execute(
+                    "SELECT discord_id FROM users WHERE discord_id = %s",
+                    (target_id,)
+                ).fetchone()
+
+                if not target:
+                    flash("Der Nutzer muss sich zuerst bei PrimeBank anmelden.", "error")
+                else:
+                    conn.execute("""
+                        INSERT INTO admin_users(discord_id, added_by, created_at)
+                        VALUES(%s, %s, %s)
+                        ON CONFLICT(discord_id) DO NOTHING
+                    """, (target_id, session["discord_id"], int(time.time())))
+
+                    flash("Admin wurde hinzugefügt.", "success")
+
+            return redirect(url_for("admin"))
+
+        # Admin entfernen
+        if action == "remove_admin":
+            if not is_owner():
+                flash("Nur der Owner darf Admins entfernen.", "error")
+                return redirect(url_for("admin"))
+
+            target_id = request.form.get("discord_id", "").strip()
+            owner_id = os.environ.get("ADMIN_DISCORD_ID", "")
+
+            if not target_id.isdigit():
+                flash("Ungültige Discord-ID.", "error")
+            elif target_id == owner_id:
+                flash("Der Owner kann nicht entfernt werden.", "error")
+            else:
+                conn.execute(
+                    "DELETE FROM admin_users WHERE discord_id = %s",
+                    (target_id,)
+                )
+                flash("Admin wurde entfernt.", "success")
+
+            return redirect(url_for("admin"))
+
+        # Guthaben und Überweisungen
         try:
             amount = int(request.form.get("amount", "0"))
         except (TypeError, ValueError):
@@ -406,8 +477,6 @@ def admin():
         if amount <= 0:
             flash("Bitte einen gültigen positiven Betrag eingeben.", "error")
             return redirect(url_for("admin"))
-
-        conn = db()
 
         if action in ("add", "remove"):
             account_no = request.form.get(
@@ -421,7 +490,6 @@ def admin():
 
             if not target:
                 flash("Dieses Konto wurde nicht gefunden.", "error")
-
             else:
                 delta = amount if action == "add" else -amount
 
@@ -434,22 +502,15 @@ def admin():
                             AND balance + %s >= 0
                             RETURNING discord_id
                         """, (
-                            delta,
-                            target["discord_id"],
-                            delta
+                            delta, target["discord_id"], delta
                         )).fetchone()
 
                         if not updated:
                             flash("Das Konto hat nicht genügend Guthaben.", "error")
-
                         else:
                             conn.execute("""
                                 INSERT INTO transactions(
-                                    sender_id,
-                                    receiver_id,
-                                    amount,
-                                    note,
-                                    created_at
+                                    sender_id, receiver_id, amount, note, created_at
                                 )
                                 VALUES(%s, %s, %s, %s, %s)
                             """, (
@@ -459,7 +520,6 @@ def admin():
                                 "Verwaltung: Gutschrift" if action == "add" else "Verwaltung: Auszahlung",
                                 int(time.time())
                             ))
-
                             flash("Kontostand wurde aktualisiert.", "success")
 
                 except Exception:
@@ -482,10 +542,8 @@ def admin():
 
             if not sender_no or not receiver_no:
                 flash("Bitte Absender- und Empfängerkontonummer angeben.", "error")
-
             elif sender_no == receiver_no:
                 flash("Absender und Empfänger müssen unterschiedliche Konten sein.", "error")
-
             else:
                 try:
                     with conn.transaction():
@@ -505,21 +563,17 @@ def admin():
 
                         if not sender or not receiver:
                             flash("Absender- oder Empfängerkonto wurde nicht gefunden.", "error")
-
                         elif sender["balance"] < amount:
                             flash("Das Absenderkonto hat nicht genügend Guthaben.", "error")
-
                         else:
                             conn.execute(
                                 "UPDATE users SET balance = balance - %s WHERE discord_id = %s",
                                 (amount, sender["discord_id"])
                             )
-
                             conn.execute(
                                 "UPDATE users SET balance = balance + %s WHERE discord_id = %s",
                                 (amount, receiver["discord_id"])
                             )
-
                             conn.execute("""
                                 INSERT INTO transactions(
                                     sender_id, receiver_id, amount, note, created_at
@@ -532,7 +586,6 @@ def admin():
                                 note,
                                 int(time.time())
                             ))
-
                             flash(
                                 f"{amount:,} {CURRENCY} wurden von {sender['username']} an {receiver['username']} überwiesen.".replace(",", "."),
                                 "success"
@@ -541,20 +594,28 @@ def admin():
                 except Exception:
                     app.logger.exception("Admin transfer failed")
                     flash("Admin-Überweisung fehlgeschlagen. Bitte erneut versuchen.", "error")
-
         else:
             flash("Unbekannte Admin-Aktion.", "error")
 
         return redirect(url_for("admin"))
 
-    users = db().execute(
+    users = conn.execute(
         "SELECT username, account_no, balance FROM users ORDER BY username"
     ).fetchall()
+
+    admins = conn.execute("""
+        SELECT a.discord_id, COALESCE(u.username, a.discord_id) AS username
+        FROM admin_users a
+        LEFT JOIN users u ON u.discord_id = a.discord_id
+        ORDER BY username
+    """).fetchall()
 
     return render_template(
         "admin.html",
         users=users,
-        currency=CURRENCY
+        currency=CURRENCY,
+        is_owner=is_owner(),
+        admins=admins
     )
 
 
