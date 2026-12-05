@@ -21,23 +21,33 @@
     <button class="button" type="submit">Admin hinzufügen →</button>
   </form>
 
-  <h3>Aktuelle Admins</h3>
-  {% for admin_user in admins %}
-    <div class="tx">
-      <div>
-        <strong>{{ admin_user.username }}</strong>
-        <small>{{ admin_user.discord_id }}</small>
-      </div>
-      <form method="post">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <input type="hidden" name="action" value="remove_admin">
-        <input type="hidden" name="discord_id" value="{{ admin_user.discord_id }}">
-        <button class="button" type="submit">Entfernen</button>
-      </form>
+  
+<h3>Aktuelle Admins</h3>
+
+<div class="tx">
+  <div>
+    <strong>Owner</strong>
+    <small>{{ config.get("ADMIN_DISCORD_ID", "") }}</small>
+  </div>
+  <span>Unentfernbar</span>
+</div>
+
+{% for admin_user in admins %}
+  <div class="tx">
+    <div>
+      <strong>{{ admin_user.username }}</strong>
+      <small>{{ admin_user.discord_id }}</small>
     </div>
-  {% else %}
-    <p>Noch keine weiteren Admins.</p>
-  {% endfor %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="remove_admin">
+      <input type="hidden" name="discord_id" value="{{ admin_user.discord_id }}">
+      <button class="button" type="submit">Entfernen</button>
+    </form>
+  </div>
+{% else %}
+  <p>Noch keine weiteren Admins.</p>
+{% endfor %}
 </section>
 {% endif %}
 
